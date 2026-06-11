@@ -1,0 +1,128 @@
+const { db } = require("../db");
+const { transitionClue } = require("../utils/stateMachine");
+
+function checkAndEscalate() {
+  const now = new Date().toISOString().replace("T", " ").substring(0, 19);
+
+  const overdueClues = db
+    .prepare(
+      `
+    SELECT c.*, d.name as district_name, o.name as officer_name
+    FROM clues c
+    LEFT JOIN districts d ON c.district_id = d.id
+    LEFT JOIN officers o ON c.assigned_officer_id = o.id
+    WHERE c.status IN ('assigned', 'processing')
+      AND c.deadline_at < ?
+      AND c.escalated = 0
+  `,
+    )
+    .all(now);
+
+  const results = [];
+
+  for (const clue of overdueClues) {
+    try {
+      db.prepare(
+        `UPDATE clues SET escalated = 1, escalated_at = ?, escalated_to = 'district_leader'
+                  WHERE id = ?`,
+      ).run(now, clue.id);
+
+      transitionClue(
+        clue.id,
+        "escalated",
+        "system",
+        `超时未处置，自动升级上报（限时 ${clue.urgency_level === "high" ? "30" : clue.urgency_level === "medium" ? "120" : "360"} 分钟）`,
+      );
+
+      results.push({
+        clue_id: clue.id,
+        clue_no: clue.clue_no,
+        urgency_level: clue.urgency_level,
+        district: clue.district_name,
+        officer: clue.officer_name,
+        deadline_at: clue.deadline_at,
+        escalated_at: now,
+      });
+    } catch (e) {
+      console.error("升级失败:", clue.id, e.message);
+    }
+  }
+
+  return results;
+}
+
+function autoAssignPending() {
+  const pendingClues = db
+    .prepare(
+      `
+    SELECT * FROM clues
+    WHERE status = 'pending' AND district_id IS NOT NULL
+    ORDER BY 
+      CASE urgency_level 
+        WHEN 'high' THEN 1 
+        WHEN 'medium' THEN 2 
+        WHEN 'low' THEN 3 
+      END,
+      created_at ASC
+  `,
+    )
+    .all();
+
+  const assigned = [];
+
+  for (const clue of pendingClues) {
+    const officer = db
+      .prepare(
+        `
+      SELECT o.* FROM officers o
+      WHERE o.district_id = ? AND o.status = 'online'
+      ORDER BY (SELECT COUNT(*) FROM clues c WHERE c.assigned_officer_id = o.id AND c.status IN ('assigned', 'processing')) ASC
+      LIMIT 1
+    `,
+      )
+      .get(clue.district_id);
+
+    if (officer) {
+      try {
+        const now = new Date().toISOString().replace("T", " ").substring(0, 19);
+        db.prepare(
+          `UPDATE clues SET assigned_officer_id = ?, assigned_at = ?, updated_at = ?
+                    WHERE id = ?`,
+        ).run(officer.id, now, now, clue.id);
+
+        transitionClue(
+          clue.id,
+          "assigned",
+          "system",
+          `自动派发给 ${officer.name}`,
+        );
+        assigned.push({
+          clue_id: clue.id,
+          officer_id: officer.id,
+          officer_name: officer.name,
+        });
+      } catch (e) {
+        console.error("自动派发失败:", clue.id, e.message);
+      }
+    }
+  }
+
+  return assigned;
+}
+
+function getEscalatedList(districtId) {
+  const where = ["escalated = 1"];
+  const values = {};
+  if (districtId) {
+    where.push("district_id = @district_id");
+    values.district_id = districtId;
+  }
+  const sql = `SELECT * FROM clues WHERE ${where.join(" AND ")} ORDER BY escalated_at DESC`;
+  return db.prepare(sql).all(values);
+}
+
+module.exports = {
+  checkAndEscalate,
+  autoAssignPending,
+  getEscalatedList,
+};

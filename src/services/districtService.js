@@ -1,0 +1,87 @@
+const { db } = require("../db");
+
+function getDistrictList() {
+  return db.prepare("SELECT * FROM districts ORDER BY name").all();
+}
+
+function getDistrictById(id) {
+  return db.prepare("SELECT * FROM districts WHERE id = ?").get(id);
+}
+
+function getOfficerList(districtId) {
+  const where = [];
+  const values = [];
+  if (districtId) {
+    where.push("district_id = ?");
+    values.push(districtId);
+  }
+  const whereSql = where.length ? "WHERE " + where.join(" AND ") : "";
+  return db
+    .prepare(`SELECT * FROM officers ${whereSql} ORDER BY name`)
+    .all(...values);
+}
+
+function getOfficerById(id) {
+  return db.prepare("SELECT * FROM officers WHERE id = ?").get(id);
+}
+
+function getOfficerStats(officerId) {
+  const officer = getOfficerById(officerId);
+  if (!officer) return null;
+
+  const total = db
+    .prepare(
+      "SELECT COUNT(*) as count FROM clues WHERE assigned_officer_id = ?",
+    )
+    .get(officerId).count;
+
+  const disposed = db
+    .prepare(
+      `
+    SELECT COUNT(*) as count FROM clues 
+    WHERE assigned_officer_id = ? 
+    AND status IN ('met_success','phone_success','not_found','defrauded','freezing','frozen')
+  `,
+    )
+    .get(officerId).count;
+
+  const timely = db
+    .prepare(
+      `
+    SELECT COUNT(*) as count FROM clues 
+    WHERE assigned_officer_id = ? 
+    AND status IN ('met_success','phone_success','not_found','defrauded','freezing','frozen')
+    AND is_timely = 1
+  `,
+    )
+    .get(officerId).count;
+
+  const success = db
+    .prepare(
+      `
+    SELECT COUNT(*) as count FROM clues 
+    WHERE assigned_officer_id = ? 
+    AND status IN ('met_success','phone_success')
+  `,
+    )
+    .get(officerId).count;
+
+  return {
+    officer,
+    total_clues: total,
+    disposed_clues: disposed,
+    timely_clues: timely,
+    timely_rate: disposed > 0 ? ((timely / disposed) * 100).toFixed(2) : "0.00",
+    success_clues: success,
+    success_rate:
+      disposed > 0 ? ((success / disposed) * 100).toFixed(2) : "0.00",
+  };
+}
+
+module.exports = {
+  getDistrictList,
+  getDistrictById,
+  getOfficerList,
+  getOfficerById,
+  getOfficerStats,
+};

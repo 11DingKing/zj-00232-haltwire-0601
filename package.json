@@ -1,0 +1,17 @@
+{
+  "name": "anti-fraud-warning-system",
+  "version": "1.0.0",
+  "description": "涉诈预警处置系统服务端",
+  "main": "src/app.js",
+  "scripts": {
+    "start": "node src/app.js",
+    "dev": "node src/app.js",
+    "init": "node src/initData.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "better-sqlite3": "^9.4.3",
+    "node-cron": "^3.0.3",
+    "uuid": "^9.0.1"
+  }
+}
