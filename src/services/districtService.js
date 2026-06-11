@@ -66,6 +66,21 @@ function getOfficerStats(officerId) {
     )
     .get(officerId).count;
 
+  const freezeStats = db
+    .prepare(
+      `
+    SELECT
+      COUNT(DISTINCT fo.id) as freeze_count,
+      COALESCE(SUM(fi.freeze_amount), 0) as total_freeze_amount,
+      COALESCE(SUM(fi.returned_amount), 0) as total_returned_amount
+    FROM freeze_orders fo
+    JOIN clues c ON fo.clue_id = c.id
+    LEFT JOIN freeze_items fi ON fi.freeze_order_id = fo.id
+    WHERE c.assigned_officer_id = ?
+  `,
+    )
+    .get(officerId);
+
   return {
     officer,
     total_clues: total,
@@ -75,6 +90,12 @@ function getOfficerStats(officerId) {
     success_clues: success,
     success_rate:
       disposed > 0 ? ((success / disposed) * 100).toFixed(2) : "0.00",
+    freeze_count: freezeStats.freeze_count || 0,
+    total_freeze_amount: freezeStats.total_freeze_amount || 0,
+    total_returned_amount: freezeStats.total_returned_amount || 0,
+    unrecovered_amount:
+      (freezeStats.total_freeze_amount || 0) -
+      (freezeStats.total_returned_amount || 0),
   };
 }
 

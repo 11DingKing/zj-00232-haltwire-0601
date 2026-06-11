@@ -38,6 +38,13 @@ const STATUS_LABELS = {
   frozen: "已止付",
 };
 
+const FREEZE_ITEM_STATUS_LABELS = {
+  apply_frozen: "申请冻结",
+  frozen: "已冻结",
+  partial_returned: "部分返还",
+  closed: "已结案",
+};
+
 const URGENCY_LEVELS = {
   high: { label: "高危", deadlineMinutes: 30 },
   medium: { label: "中危", deadlineMinutes: 120 },
@@ -94,6 +101,7 @@ function transitionClue(clueId, toStatus, operator, remark) {
 module.exports = {
   VALID_TRANSITIONS,
   STATUS_LABELS,
+  FREEZE_ITEM_STATUS_LABELS,
   URGENCY_LEVELS,
   SOURCE_TYPES,
   canTransition,

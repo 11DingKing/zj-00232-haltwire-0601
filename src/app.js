@@ -98,13 +98,37 @@ app.listen(PORT, () => {
   console.log(`    POST /api/disposal/:clueId/submit  - 提交处置结果`);
   console.log(`    GET  /api/disposal/:clueId/records - 处置记录`);
   console.log(`  资金止付:`);
-  console.log(`    POST /api/freezes/clue/:clueId     - 发起止付`);
-  console.log(`    GET  /api/freezes                  - 止付工单列表`);
-  console.log(`    POST /api/freezes/:id/complete     - 完成止付`);
+  console.log(
+    `    POST /api/freezes/clue/:clueId         - 发起止付（可含冻结明细）`,
+  );
+  console.log(`    GET  /api/freezes                       - 止付工单列表`);
+  console.log(
+    `    GET  /api/freezes/:id                   - 止付工单详情（含明细）`,
+  );
+  console.log(
+    `    GET  /api/freezes/clue/:clueId           - 按线索查止付工单`,
+  );
+  console.log(`    POST /api/freezes/:id/complete          - 完成止付`);
+  console.log(`    GET  /api/freezes/:orderId/tracking     - 止付全流程跟踪`);
+  console.log(`    POST /api/freezes/:orderId/items        - 新增冻结明细`);
+  console.log(`    GET  /api/freezes/:orderId/items        - 冻结明细列表`);
+  console.log(`    GET  /api/freezes/items/:itemId         - 冻结明细详情`);
+  console.log(`    POST /api/freezes/items/:itemId/confirm-frozen - 确认冻结`);
+  console.log(`    POST /api/freezes/items/:itemId/close   - 结案`);
+  console.log(`    POST /api/freezes/items/:itemId/returns - 登记返还`);
+  console.log(`    GET  /api/freezes/items/:itemId/returns - 返还记录列表`);
+  console.log(`    GET  /api/freezes/items/:itemId/logs    - 冻结明细状态日志`);
   console.log(`  统计报表:`);
-  console.log(`    GET  /api/stats/districts          - 各辖区统计`);
-  console.log(`    GET  /api/stats/district/:id       - 单辖区统计`);
-  console.log(`    GET  /api/stats/overview           - 状态概览`);
+  console.log(`    GET  /api/stats/districts               - 各辖区统计`);
+  console.log(`    GET  /api/stats/district/:id             - 单辖区统计`);
+  console.log(`    GET  /api/stats/overview                 - 状态概览`);
+  console.log(
+    `    GET  /api/stats/tracking/officer/:id     - 劝阻员全流程跟踪`,
+  );
+  console.log(`    GET  /api/stats/tracking/district/:id    - 辖区全流程跟踪`);
+  console.log(
+    `    GET  /api/stats/tracking/districts       - 所有辖区全流程跟踪`,
+  );
   console.log(`  基础数据:`);
   console.log(`    GET  /api/base/districts           - 辖区列表`);
   console.log(`    GET  /api/base/officers            - 劝阻员列表`);

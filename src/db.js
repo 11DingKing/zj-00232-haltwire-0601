@@ -1,17 +1,17 @@
-const Database = require('better-sqlite3');
-const path = require('path');
-const fs = require('fs');
+const Database = require("better-sqlite3");
+const path = require("path");
+const fs = require("fs");
 
-const dataDir = path.join(__dirname, '..', 'data');
+const dataDir = path.join(__dirname, "..", "data");
 if (!fs.existsSync(dataDir)) {
   fs.mkdirSync(dataDir, { recursive: true });
 }
 
-const dbPath = path.join(dataDir, 'antifraud.db');
+const dbPath = path.join(dataDir, "antifraud.db");
 const db = new Database(dbPath);
 
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
+db.pragma("journal_mode = WAL");
+db.pragma("foreign_keys = ON");
 
 function initDB() {
   db.exec(`
@@ -102,11 +102,57 @@ function initDB() {
       FOREIGN KEY (officer_id) REFERENCES officers(id)
     );
 
+    CREATE TABLE IF NOT EXISTS freeze_items (
+      id TEXT PRIMARY KEY,
+      freeze_order_id TEXT NOT NULL,
+      account_no TEXT NOT NULL,
+      account_name TEXT,
+      bank_name TEXT,
+      freeze_amount REAL NOT NULL DEFAULT 0,
+      returned_amount REAL NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'apply_frozen',
+      applicant TEXT,
+      approver TEXT,
+      freeze_at TEXT,
+      close_at TEXT,
+      remark TEXT,
+      created_at TEXT DEFAULT (datetime('now','localtime')),
+      updated_at TEXT DEFAULT (datetime('now','localtime')),
+      FOREIGN KEY (freeze_order_id) REFERENCES freeze_orders(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS freeze_returns (
+      id TEXT PRIMARY KEY,
+      freeze_item_id TEXT NOT NULL,
+      return_amount REAL NOT NULL,
+      return_to_name TEXT,
+      return_to_account TEXT,
+      return_to_bank TEXT,
+      remark TEXT,
+      operator TEXT,
+      created_at TEXT DEFAULT (datetime('now','localtime')),
+      FOREIGN KEY (freeze_item_id) REFERENCES freeze_items(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS freeze_item_status_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      freeze_item_id TEXT NOT NULL,
+      from_status TEXT,
+      to_status TEXT NOT NULL,
+      operator TEXT,
+      remark TEXT,
+      created_at TEXT DEFAULT (datetime('now','localtime')),
+      FOREIGN KEY (freeze_item_id) REFERENCES freeze_items(id)
+    );
+
     CREATE INDEX IF NOT EXISTS idx_clues_status ON clues(status);
     CREATE INDEX IF NOT EXISTS idx_clues_district ON clues(district_id);
     CREATE INDEX IF NOT EXISTS idx_clues_urgency ON clues(urgency_level);
     CREATE INDEX IF NOT EXISTS idx_clues_deadline ON clues(deadline_at);
     CREATE INDEX IF NOT EXISTS idx_clue_logs_clue ON clue_status_logs(clue_id);
+    CREATE INDEX IF NOT EXISTS idx_freeze_items_order ON freeze_items(freeze_order_id);
+    CREATE INDEX IF NOT EXISTS idx_freeze_returns_item ON freeze_returns(freeze_item_id);
+    CREATE INDEX IF NOT EXISTS idx_freeze_item_logs_item ON freeze_item_status_logs(freeze_item_id);
   `);
 }
 
