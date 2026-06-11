@@ -1,4 +1,15 @@
 const { db } = require("../db");
+const {
+  CLUE_DISPOSED_STATUSES,
+  CLUE_SUCCESS_STATUSES,
+} = require("../utils/stateMachine");
+
+function buildStatusInClause(statuses) {
+  return statuses.map((s) => `'${s}'`).join(", ");
+}
+
+const DISPOSED_IN = buildStatusInClause(CLUE_DISPOSED_STATUSES);
+const SUCCESS_IN = buildStatusInClause(CLUE_SUCCESS_STATUSES);
 
 function getDistrictList() {
   return db.prepare("SELECT * FROM districts ORDER BY name").all();
@@ -40,7 +51,7 @@ function getOfficerStats(officerId) {
       `
     SELECT COUNT(*) as count FROM clues 
     WHERE assigned_officer_id = ? 
-    AND status IN ('met_success','phone_success','not_found','defrauded','freezing','frozen')
+    AND status IN (${DISPOSED_IN})
   `,
     )
     .get(officerId).count;
@@ -50,7 +61,7 @@ function getOfficerStats(officerId) {
       `
     SELECT COUNT(*) as count FROM clues 
     WHERE assigned_officer_id = ? 
-    AND status IN ('met_success','phone_success','not_found','defrauded','freezing','frozen')
+    AND status IN (${DISPOSED_IN})
     AND is_timely = 1
   `,
     )
@@ -61,7 +72,7 @@ function getOfficerStats(officerId) {
       `
     SELECT COUNT(*) as count FROM clues 
     WHERE assigned_officer_id = ? 
-    AND status IN ('met_success','phone_success')
+    AND status IN (${SUCCESS_IN})
   `,
     )
     .get(officerId).count;

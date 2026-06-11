@@ -1,33 +1,16 @@
 const { db } = require("../db");
-const { transitionClue, canTransition } = require("../utils/stateMachine");
+const {
+  transitionClue,
+  canTransitionClue,
+  CLUE_DISPOSAL_TERMINAL_STATUSES,
+} = require("../utils/stateMachine");
+const { checkOfficerPermission, formatNow } = require("../utils/helpers");
 
 function startProcessing(clueId, officerId, operator) {
   const clue = db.prepare("SELECT * FROM clues WHERE id = ?").get(clueId);
   if (!clue) throw new Error("线索不存在");
 
-  if (clue.escalated === 1) {
-    if (!clue.escalated_officer_id) {
-      throw new Error("线索已升级上报，尚未指派接收人，暂不可处置");
-    }
-    if (clue.escalated_officer_id !== officerId) {
-      const receiver = db
-        .prepare("SELECT name FROM officers WHERE id = ?")
-        .get(clue.escalated_officer_id);
-      throw new Error(
-        `线索已升级上报，仅接收人${receiver ? receiver.name : ""}可处置`,
-      );
-    }
-  } else if (
-    clue.assigned_officer_id &&
-    clue.assigned_officer_id !== officerId
-  ) {
-    const officer = db
-      .prepare("SELECT name FROM officers WHERE id = ?")
-      .get(clue.assigned_officer_id);
-    throw new Error(
-      `该线索已派发给 ${officer ? officer.name : ""}，非指派人员不可处置`,
-    );
-  }
+  checkOfficerPermission(clue, officerId);
 
   const result = transitionClue(
     clueId,
@@ -48,46 +31,18 @@ function submitDisposal(clueId, officerId, result, remark, method) {
   const clue = db.prepare("SELECT * FROM clues WHERE id = ?").get(clueId);
   if (!clue) throw new Error("线索不存在");
 
-  if (clue.escalated === 1) {
-    if (!clue.escalated_officer_id) {
-      throw new Error("线索已升级上报，尚未指派接收人，暂不可处置");
-    }
-    if (clue.escalated_officer_id !== officerId) {
-      const receiver = db
-        .prepare("SELECT name FROM officers WHERE id = ?")
-        .get(clue.escalated_officer_id);
-      throw new Error(
-        `线索已升级上报，仅接收人${receiver ? receiver.name : ""}可处置`,
-      );
-    }
-  } else if (
-    clue.assigned_officer_id &&
-    clue.assigned_officer_id !== officerId
-  ) {
-    const officer = db
-      .prepare("SELECT name FROM officers WHERE id = ?")
-      .get(clue.assigned_officer_id);
-    throw new Error(
-      `该线索已派发给 ${officer ? officer.name : ""}，非指派人员不可处置`,
-    );
-  }
+  checkOfficerPermission(clue, officerId);
 
-  const validResults = [
-    "met_success",
-    "phone_success",
-    "not_found",
-    "defrauded",
-  ];
-  if (!validResults.includes(result)) {
+  if (!CLUE_DISPOSAL_TERMINAL_STATUSES.includes(result)) {
     throw new Error("无效的处置结果");
   }
 
-  if (!canTransition(clue.status, result)) {
+  if (!canTransitionClue(clue.status, result)) {
     throw new Error(`当前状态 ${clue.status} 不能跳转到 ${result}`);
   }
 
   const submitTx = db.transaction(() => {
-    const now = new Date().toISOString().replace("T", " ").substring(0, 19);
+    const now = formatNow();
 
     db.prepare(
       `UPDATE clues SET 

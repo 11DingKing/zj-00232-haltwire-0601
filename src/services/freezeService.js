@@ -1,25 +1,13 @@
 const { v4: uuidv4 } = require("uuid");
 const { db } = require("../db");
-const { transitionClue, canTransition } = require("../utils/stateMachine");
-
-const FREEZE_ITEM_TRANSITIONS = {
-  apply_frozen: ["frozen"],
-  frozen: ["partial_returned", "closed"],
-  partial_returned: ["partial_returned", "closed"],
-  closed: [],
-};
-
-const FREEZE_ITEM_STATUS_LABELS = {
-  apply_frozen: "申请冻结",
-  frozen: "已冻结",
-  partial_returned: "部分返还",
-  closed: "已结案",
-};
-
-function canTransitionItem(from, to) {
-  const validTos = FREEZE_ITEM_TRANSITIONS[from];
-  return validTos && validTos.includes(to);
-}
+const {
+  transitionClue,
+  canTransitionClue,
+  canTransitionFreezeItem,
+  transitionFreezeItem,
+  FREEZE_ITEM_STATUS_LABELS,
+} = require("../utils/stateMachine");
+const { formatNow } = require("../utils/helpers");
 
 function generateFreezeNo() {
   const date = new Date();
@@ -44,7 +32,7 @@ function syncFreezeOrderSummary(orderId) {
     )
     .get(orderId);
 
-  const now = new Date().toISOString().replace("T", " ").substring(0, 19);
+  const now = formatNow();
   const newStatus =
     summary.item_count > 0 && summary.closed_count === summary.item_count
       ? "frozen"
@@ -69,7 +57,7 @@ function createFreezeOrder(clueId, data, operator) {
   const clue = db.prepare("SELECT * FROM clues WHERE id = ?").get(clueId);
   if (!clue) throw new Error("线索不存在");
 
-  if (!canTransition(clue.status, "freezing")) {
+  if (!canTransitionClue(clue.status, "freezing")) {
     throw new Error(`当前状态 ${clue.status} 不能发起止付`);
   }
 
@@ -80,7 +68,7 @@ function createFreezeOrder(clueId, data, operator) {
 
   const id = uuidv4();
   const freezeNo = generateFreezeNo();
-  const now = new Date().toISOString().replace("T", " ").substring(0, 19);
+  const now = formatNow();
 
   const tx = db.transaction(() => {
     db.prepare(
@@ -114,7 +102,7 @@ function createFreezeOrder(clueId, data, operator) {
 
 function addFreezeItemInner(orderId, itemData, operator) {
   const id = uuidv4();
-  const now = new Date().toISOString().replace("T", " ").substring(0, 19);
+  const now = formatNow();
 
   db.prepare(
     `
@@ -170,69 +158,30 @@ function getFreezeItemById(itemId) {
   return db.prepare("SELECT * FROM freeze_items WHERE id = ?").get(itemId);
 }
 
-function transitionFreezeItem(itemId, toStatus, operator, remark) {
-  const item = db
-    .prepare("SELECT * FROM freeze_items WHERE id = ?")
-    .get(itemId);
-  if (!item) throw new Error("冻结明细不存在");
-
-  if (!canTransitionItem(item.status, toStatus)) {
-    throw new Error(
-      `状态不可跳转: ${FREEZE_ITEM_STATUS_LABELS[item.status]} → ${FREEZE_ITEM_STATUS_LABELS[toStatus]}`,
-    );
-  }
-
-  const now = new Date().toISOString().replace("T", " ").substring(0, 19);
-
-  const tx = db.transaction(() => {
-    const updateFields = { status: toStatus, updated_at: now, id: itemId };
-    const setClauses = ["status = @status", "updated_at = @updated_at"];
-
-    if (toStatus === "frozen") {
-      updateFields.freeze_at = now;
-      setClauses.push("freeze_at = @freeze_at");
-    }
-    if (toStatus === "closed") {
-      updateFields.close_at = now;
-      setClauses.push("close_at = @close_at");
-    }
-
-    db.prepare(
-      `UPDATE freeze_items SET ${setClauses.join(", ")} WHERE id = @id`,
-    ).run(updateFields);
-
-    db.prepare(
-      `
-      INSERT INTO freeze_item_status_logs (freeze_item_id, from_status, to_status, operator, remark)
-      VALUES (?, ?, ?, ?, ?)
-    `,
-    ).run(itemId, item.status, toStatus, operator || "system", remark || null);
-
-    syncFreezeOrderSummary(item.freeze_order_id);
-  });
-
-  tx();
-  return getFreezeItemById(itemId);
-}
-
 function confirmFrozen(itemId, approver, remark, operator) {
   const item = getFreezeItemById(itemId);
   if (!item) throw new Error("冻结明细不存在");
   if (item.status !== "apply_frozen")
     throw new Error("只有申请冻结状态可确认冻结");
 
-  const now = new Date().toISOString().replace("T", " ").substring(0, 19);
+  const now = formatNow();
   db.prepare("UPDATE freeze_items SET approver = ? WHERE id = ?").run(
     approver || null,
     itemId,
   );
 
-  return transitionFreezeItem(
-    itemId,
-    "frozen",
-    operator,
-    remark || "确认冻结成功",
-  );
+  const tx = db.transaction(() => {
+    const result = transitionFreezeItem(
+      itemId,
+      "frozen",
+      operator,
+      remark || "确认冻结成功",
+    );
+    syncFreezeOrderSummary(item.freeze_order_id);
+    return result;
+  });
+
+  return tx();
 }
 
 function closeFreezeItem(itemId, remark, operator) {
@@ -242,7 +191,18 @@ function closeFreezeItem(itemId, remark, operator) {
     throw new Error("只有已冻结或部分返还状态可结案");
   }
 
-  return transitionFreezeItem(itemId, "closed", operator, remark || "结案");
+  const tx = db.transaction(() => {
+    const result = transitionFreezeItem(
+      itemId,
+      "closed",
+      operator,
+      remark || "结案",
+    );
+    syncFreezeOrderSummary(item.freeze_order_id);
+    return result;
+  });
+
+  return tx();
 }
 
 function addReturnRecord(itemId, returnData, operator) {
@@ -263,7 +223,7 @@ function addReturnRecord(itemId, returnData, operator) {
   }
 
   const id = uuidv4();
-  const now = new Date().toISOString().replace("T", " ").substring(0, 19);
+  const now = formatNow();
 
   const tx = db.transaction(() => {
     db.prepare(
@@ -295,6 +255,7 @@ function addReturnRecord(itemId, returnData, operator) {
       const remarkText =
         newStatus === "closed" ? "返还金额已足额，自动结案" : "登记部分返还";
       transitionFreezeItem(itemId, newStatus, operator, remarkText);
+      syncFreezeOrderSummary(item.freeze_order_id);
     } else {
       syncFreezeOrderSummary(item.freeze_order_id);
     }
@@ -387,34 +348,37 @@ function completeFreeze(id, recoveredAmount, approver, remark) {
   const allFrozen =
     items.length > 0 && items.every((i) => i.status !== "apply_frozen");
 
-  const now = new Date().toISOString().replace("T", " ").substring(0, 19);
+  const now = formatNow();
 
-  db.prepare(
-    `UPDATE freeze_orders SET 
+  const tx = db.transaction(() => {
+    db.prepare(
+      `UPDATE freeze_orders SET 
               status = 'frozen', recovered_amount = ?, approver = ?, remark = ?,
               updated_at = ? WHERE id = ?`,
-  ).run(recoveredAmount || 0, approver || null, remark || null, now, id);
+    ).run(recoveredAmount || 0, approver || null, remark || null, now, id);
 
-  if (!allFrozen) {
-    for (const item of items) {
-      if (item.status === "apply_frozen") {
-        transitionFreezeItem(
-          item.id,
-          "frozen",
-          approver || "system",
-          "止付完成，批量确认冻结",
-        );
+    if (!allFrozen) {
+      for (const item of items) {
+        if (item.status === "apply_frozen") {
+          transitionFreezeItem(
+            item.id,
+            "frozen",
+            approver || "system",
+            "止付完成，批量确认冻结",
+          );
+        }
       }
     }
-  }
 
-  transitionClue(
-    order.clue_id,
-    "frozen",
-    approver || "system",
-    remark || "止付完成",
-  );
+    transitionClue(
+      order.clue_id,
+      "frozen",
+      approver || "system",
+      remark || "止付完成",
+    );
+  });
 
+  tx();
   return getFreezeOrderById(id);
 }
 
@@ -494,8 +458,5 @@ module.exports = {
   getFreezeItemStatusLogs,
   getFullFreezeTracking,
   generateFreezeNo,
-  FREEZE_ITEM_TRANSITIONS,
-  FREEZE_ITEM_STATUS_LABELS,
-  canTransitionItem,
   syncFreezeOrderSummary,
 };

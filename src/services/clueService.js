@@ -3,13 +3,18 @@ const { db } = require("../db");
 const {
   URGENCY_LEVELS,
   SOURCE_TYPES,
-  STATUS_LABELS,
+  CLUE_STATUS_LABELS,
+  CLUE_ACTIVE_STATUSES,
   transitionClue,
 } = require("../utils/stateMachine");
+const {
+  formatNow,
+  formatDate,
+  calculateDeadline,
+  checkDistrictMatch,
+} = require("../utils/helpers");
 
 const DEDUP_WINDOW_MINUTES = 120;
-
-const ACTIVE_STATUSES = ["pending", "assigned", "processing", "escalated"];
 
 function findDuplicateClue(data) {
   const conditions = [];
@@ -30,15 +35,12 @@ function findDuplicateClue(data) {
 
   const now = new Date();
   const windowStart = new Date(now.getTime() - DEDUP_WINDOW_MINUTES * 60000);
-  values.window_start = windowStart
-    .toISOString()
-    .replace("T", " ")
-    .substring(0, 19);
+  values.window_start = formatDate(windowStart);
 
-  const statusPlaceholders = ACTIVE_STATUSES.map((_, i) => `@status${i}`).join(
-    ", ",
-  );
-  ACTIVE_STATUSES.forEach((s, i) => {
+  const statusPlaceholders = CLUE_ACTIVE_STATUSES.map(
+    (_, i) => `@status${i}`,
+  ).join(", ");
+  CLUE_ACTIVE_STATUSES.forEach((s, i) => {
     values[`status${i}`] = s;
   });
 
@@ -58,13 +60,11 @@ function findDuplicateClue(data) {
 function mergeClue(primaryClue, duplicateData) {
   const duplicateId = uuidv4();
   const duplicateClueNo = generateClueNo();
-  const now = new Date().toISOString().replace("T", " ").substring(0, 19);
+  const now = formatNow();
   const urgencyLevel =
     duplicateData.urgency_level ||
     determineUrgency(duplicateData.source_type, duplicateData.content);
-  const deadlineMinutes = URGENCY_LEVELS[urgencyLevel].deadlineMinutes;
-  const deadline = new Date(new Date(now).getTime() + deadlineMinutes * 60000);
-  const deadlineStr = deadline.toISOString().replace("T", " ").substring(0, 19);
+  const deadlineStr = calculateDeadline(urgencyLevel, now);
 
   const mergeTx = db.transaction(() => {
     db.prepare(
@@ -236,12 +236,8 @@ function createClue(data) {
   const clueNo = generateClueNo();
   const urgencyLevel =
     data.urgency_level || determineUrgency(data.source_type, data.content);
-  const deadlineMinutes = URGENCY_LEVELS[urgencyLevel].deadlineMinutes;
-
-  const now = new Date();
-  const deadline = new Date(now.getTime() + deadlineMinutes * 60000);
-  const deadlineStr = deadline.toISOString().replace("T", " ").substring(0, 19);
-  const nowStr = now.toISOString().replace("T", " ").substring(0, 19);
+  const nowStr = formatNow();
+  const deadlineStr = calculateDeadline(urgencyLevel);
 
   const stmt = db.prepare(`
     INSERT INTO clues (
@@ -330,14 +326,12 @@ function assignClue(clueId, officerId, operator) {
   }
 
   if (clue.status !== "pending") {
-    throw new Error(`当前状态为${STATUS_LABELS[clue.status]}，不可派发`);
+    throw new Error(`当前状态为${CLUE_STATUS_LABELS[clue.status]}，不可派发`);
   }
 
-  if (officer.district_id !== clue.district_id) {
-    throw new Error("劝阻员不在该线索所属辖区，不可跨辖区派单");
-  }
+  checkDistrictMatch(officer, clue);
 
-  const now = new Date().toISOString().replace("T", " ").substring(0, 19);
+  const now = formatNow();
 
   const assignTx = db.transaction(() => {
     db.prepare(

@@ -1,5 +1,6 @@
 const { db } = require("../db");
 const { transitionClue, URGENCY_LEVELS } = require("../utils/stateMachine");
+const { formatNow } = require("../utils/helpers");
 
 function assignEscalatedClue(clueId, officerId, operator) {
   const clue = db.prepare("SELECT * FROM clues WHERE id = ?").get(clueId);
@@ -13,7 +14,7 @@ function assignEscalatedClue(clueId, officerId, operator) {
     .get(officerId);
   if (!officer) throw new Error("接收人不存在");
 
-  const now = new Date().toISOString().replace("T", " ").substring(0, 19);
+  const now = formatNow();
 
   const assignTx = db.transaction(() => {
     db.prepare(
@@ -37,7 +38,7 @@ function assignEscalatedClue(clueId, officerId, operator) {
 }
 
 function checkAndEscalate() {
-  const now = new Date().toISOString().replace("T", " ").substring(0, 19);
+  const now = formatNow();
 
   const overdueClues = db
     .prepare(
@@ -124,7 +125,7 @@ function autoAssignPending() {
 
     if (officer) {
       try {
-        const now = new Date().toISOString().replace("T", " ").substring(0, 19);
+        const now = formatNow();
 
         const assignTx = db.transaction(() => {
           db.prepare(

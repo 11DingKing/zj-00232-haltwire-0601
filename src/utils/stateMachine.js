@@ -1,6 +1,7 @@
 const { db } = require("../db");
+const { formatNow, formatDate } = require("./helpers");
 
-const VALID_TRANSITIONS = {
+const CLUE_TRANSITIONS = {
   pending: ["assigned", "escalated", "merged"],
   assigned: ["processing", "escalated", "merged"],
   processing: [
@@ -27,7 +28,14 @@ const VALID_TRANSITIONS = {
   frozen: [],
 };
 
-const STATUS_LABELS = {
+const FREEZE_ITEM_TRANSITIONS = {
+  apply_frozen: ["frozen"],
+  frozen: ["partial_returned", "closed"],
+  partial_returned: ["partial_returned", "closed"],
+  closed: [],
+};
+
+const CLUE_STATUS_LABELS = {
   pending: "待派发",
   assigned: "已派发",
   processing: "处置中",
@@ -60,9 +68,52 @@ const SOURCE_TYPES = {
   app: "可疑应用安装",
 };
 
-function canTransition(from, to) {
-  const validTos = VALID_TRANSITIONS[from];
+const CLUE_ACTIVE_STATUSES = ["pending", "assigned", "processing", "escalated"];
+
+const CLUE_DISPOSAL_TERMINAL_STATUSES = [
+  "met_success",
+  "phone_success",
+  "not_found",
+  "defrauded",
+];
+
+const CLUE_DISPOSED_STATUSES = [
+  "met_success",
+  "phone_success",
+  "not_found",
+  "defrauded",
+  "freezing",
+  "frozen",
+];
+
+const CLUE_SUCCESS_STATUSES = ["met_success", "phone_success"];
+
+const CLUE_DEFRAUDED_STATUSES = ["defrauded", "freezing", "frozen"];
+
+function canTransition(transitionsMap, from, to) {
+  const validTos = transitionsMap[from];
   return validTos && validTos.includes(to);
+}
+
+function isTerminal(transitionsMap, status) {
+  const validTos = transitionsMap[status];
+  return !validTos || validTos.length === 0;
+}
+
+function canTransitionClue(from, to) {
+  return canTransition(CLUE_TRANSITIONS, from, to);
+}
+
+function canTransitionFreezeItem(from, to) {
+  return canTransition(FREEZE_ITEM_TRANSITIONS, from, to);
+}
+
+function isClueTerminal(status) {
+  return isTerminal(CLUE_TRANSITIONS, status);
+}
+
+function isFreezeItemTerminal(status) {
+  return isTerminal(FREEZE_ITEM_TRANSITIONS, status);
 }
 
 function transitionClue(clueId, toStatus, operator, remark) {
@@ -70,13 +121,13 @@ function transitionClue(clueId, toStatus, operator, remark) {
   if (!clue) {
     throw new Error("线索不存在");
   }
-  if (!canTransition(clue.status, toStatus)) {
+  if (!canTransitionClue(clue.status, toStatus)) {
     throw new Error(
-      `状态不可逆向跳转: ${STATUS_LABELS[clue.status]} → ${STATUS_LABELS[toStatus]}`,
+      `状态不可逆向跳转: ${CLUE_STATUS_LABELS[clue.status]} → ${CLUE_STATUS_LABELS[toStatus]}`,
     );
   }
 
-  const now = new Date().toISOString().replace("T", " ").substring(0, 19);
+  const now = formatNow();
 
   const updateFields = { status: toStatus, updated_at: now };
   const setClauses = ["status = @status", "updated_at = @updated_at"];
@@ -86,13 +137,7 @@ function transitionClue(clueId, toStatus, operator, remark) {
     setClauses.push("first_processing_at = @first_processing_at");
   }
 
-  const terminalStatuses = [
-    "met_success",
-    "phone_success",
-    "not_found",
-    "defrauded",
-  ];
-  if (terminalStatuses.includes(toStatus)) {
+  if (CLUE_DISPOSAL_TERMINAL_STATUSES.includes(toStatus)) {
     updateFields.disposed_at = now;
     setClauses.push("disposed_at = @disposed_at");
 
@@ -116,12 +161,64 @@ function transitionClue(clueId, toStatus, operator, remark) {
   return { ...clue, ...updateFields, id: clueId };
 }
 
+function transitionFreezeItem(itemId, toStatus, operator, remark) {
+  const item = db
+    .prepare("SELECT * FROM freeze_items WHERE id = ?")
+    .get(itemId);
+  if (!item) throw new Error("冻结明细不存在");
+
+  if (!canTransitionFreezeItem(item.status, toStatus)) {
+    throw new Error(
+      `状态不可跳转: ${FREEZE_ITEM_STATUS_LABELS[item.status]} → ${FREEZE_ITEM_STATUS_LABELS[toStatus]}`,
+    );
+  }
+
+  const now = formatNow();
+
+  const updateFields = { status: toStatus, updated_at: now, id: itemId };
+  const setClauses = ["status = @status", "updated_at = @updated_at"];
+
+  if (toStatus === "frozen") {
+    updateFields.freeze_at = now;
+    setClauses.push("freeze_at = @freeze_at");
+  }
+  if (toStatus === "closed") {
+    updateFields.close_at = now;
+    setClauses.push("close_at = @close_at");
+  }
+
+  db.prepare(
+    `UPDATE freeze_items SET ${setClauses.join(", ")} WHERE id = @id`,
+  ).run(updateFields);
+
+  db.prepare(
+    `
+    INSERT INTO freeze_item_status_logs (freeze_item_id, from_status, to_status, operator, remark)
+    VALUES (?, ?, ?, ?, ?)
+  `,
+  ).run(itemId, item.status, toStatus, operator || "system", remark || null);
+
+  return db.prepare("SELECT * FROM freeze_items WHERE id = ?").get(itemId);
+}
+
 module.exports = {
-  VALID_TRANSITIONS,
-  STATUS_LABELS,
+  CLUE_TRANSITIONS,
+  FREEZE_ITEM_TRANSITIONS,
+  CLUE_STATUS_LABELS,
   FREEZE_ITEM_STATUS_LABELS,
   URGENCY_LEVELS,
   SOURCE_TYPES,
+  CLUE_ACTIVE_STATUSES,
+  CLUE_DISPOSAL_TERMINAL_STATUSES,
+  CLUE_DISPOSED_STATUSES,
+  CLUE_SUCCESS_STATUSES,
+  CLUE_DEFRAUDED_STATUSES,
   canTransition,
+  isTerminal,
+  canTransitionClue,
+  canTransitionFreezeItem,
+  isClueTerminal,
+  isFreezeItemTerminal,
   transitionClue,
+  transitionFreezeItem,
 };

@@ -1,5 +1,18 @@
 const { db } = require("../db");
-const { STATUS_LABELS } = require("../utils/stateMachine");
+const {
+  CLUE_STATUS_LABELS,
+  CLUE_DISPOSED_STATUSES,
+  CLUE_SUCCESS_STATUSES,
+  CLUE_DEFRAUDED_STATUSES,
+} = require("../utils/stateMachine");
+
+function buildStatusInClause(statuses) {
+  return statuses.map((s) => `'${s}'`).join(", ");
+}
+
+const DISPOSED_IN = buildStatusInClause(CLUE_DISPOSED_STATUSES);
+const SUCCESS_IN = buildStatusInClause(CLUE_SUCCESS_STATUSES);
+const DEFRAUDED_IN = buildStatusInClause(CLUE_DEFRAUDED_STATUSES);
 
 function getDistrictStats(districtId, startDate, endDate) {
   const where = ["c.status != 'merged'"];
@@ -29,7 +42,7 @@ function getDistrictStats(districtId, startDate, endDate) {
       `
     SELECT COUNT(*) as count FROM clues c
     ${whereSql}
-    AND c.status IN ('met_success', 'phone_success', 'not_found', 'defrauded', 'freezing', 'frozen')
+    AND c.status IN (${DISPOSED_IN})
     AND c.is_timely = 1
   `,
     )
@@ -40,7 +53,7 @@ function getDistrictStats(districtId, startDate, endDate) {
       `
     SELECT COUNT(*) as count FROM clues c
     ${whereSql}
-    AND c.status IN ('met_success', 'phone_success', 'not_found', 'defrauded', 'freezing', 'frozen')
+    AND c.status IN (${DISPOSED_IN})
   `,
     )
     .get(values).count;
@@ -50,7 +63,7 @@ function getDistrictStats(districtId, startDate, endDate) {
       `
     SELECT COUNT(*) as count FROM clues c
     ${whereSql}
-    AND c.status IN ('met_success', 'phone_success')
+    AND c.status IN (${SUCCESS_IN})
   `,
     )
     .get(values).count;
@@ -60,7 +73,7 @@ function getDistrictStats(districtId, startDate, endDate) {
       `
     SELECT COUNT(*) as count FROM clues c
     ${whereSql}
-    AND c.status IN ('defrauded', 'freezing', 'frozen')
+    AND c.status IN (${DEFRAUDED_IN})
   `,
     )
     .get(values).count;
@@ -134,7 +147,7 @@ function getUrgencyStats(districtId) {
     .prepare(
       `
     SELECT urgency_level, COUNT(*) as count,
-      SUM(CASE WHEN status IN ('met_success','phone_success','not_found','defrauded','freezing','frozen') THEN 1 ELSE 0 END) as disposed
+      SUM(CASE WHEN status IN (${DISPOSED_IN}) THEN 1 ELSE 0 END) as disposed
     FROM clues
     ${whereSql}
     GROUP BY urgency_level
@@ -158,7 +171,7 @@ function getSourceStats(districtId) {
     .prepare(
       `
     SELECT source_type, COUNT(*) as count,
-      SUM(CASE WHEN status IN ('met_success','phone_success','not_found','defrauded','freezing','frozen') THEN 1 ELSE 0 END) as disposed
+      SUM(CASE WHEN status IN (${DISPOSED_IN}) THEN 1 ELSE 0 END) as disposed
     FROM clues
     ${whereSql}
     GROUP BY source_type
@@ -216,10 +229,10 @@ function getOfficerFullTracking(officerId, startDate, endDate) {
       `
     SELECT
       COUNT(*) as total_clues,
-      SUM(CASE WHEN c.status IN ('met_success','phone_success','not_found','defrauded','freezing','frozen') THEN 1 ELSE 0 END) as disposed_clues,
-      SUM(CASE WHEN c.status IN ('met_success','phone_success','not_found','defrauded','freezing','frozen') AND c.is_timely = 1 THEN 1 ELSE 0 END) as timely_clues,
-      SUM(CASE WHEN c.status IN ('met_success','phone_success') THEN 1 ELSE 0 END) as success_clues,
-      SUM(CASE WHEN c.status IN ('defrauded','freezing','frozen') THEN 1 ELSE 0 END) as defrauded_clues
+      SUM(CASE WHEN c.status IN (${DISPOSED_IN}) THEN 1 ELSE 0 END) as disposed_clues,
+      SUM(CASE WHEN c.status IN (${DISPOSED_IN}) AND c.is_timely = 1 THEN 1 ELSE 0 END) as timely_clues,
+      SUM(CASE WHEN c.status IN (${SUCCESS_IN}) THEN 1 ELSE 0 END) as success_clues,
+      SUM(CASE WHEN c.status IN (${DEFRAUDED_IN}) THEN 1 ELSE 0 END) as defrauded_clues
     FROM clues c
     ${whereSql}
   `,
@@ -345,10 +358,10 @@ function getDistrictFullTracking(districtId, startDate, endDate) {
       `
     SELECT
       COUNT(*) as total_clues,
-      SUM(CASE WHEN c.status IN ('met_success','phone_success','not_found','defrauded','freezing','frozen') THEN 1 ELSE 0 END) as disposed_clues,
-      SUM(CASE WHEN c.status IN ('met_success','phone_success','not_found','defrauded','freezing','frozen') AND c.is_timely = 1 THEN 1 ELSE 0 END) as timely_clues,
-      SUM(CASE WHEN c.status IN ('met_success','phone_success') THEN 1 ELSE 0 END) as success_clues,
-      SUM(CASE WHEN c.status IN ('defrauded','freezing','frozen') THEN 1 ELSE 0 END) as defrauded_clues
+      SUM(CASE WHEN c.status IN (${DISPOSED_IN}) THEN 1 ELSE 0 END) as disposed_clues,
+      SUM(CASE WHEN c.status IN (${DISPOSED_IN}) AND c.is_timely = 1 THEN 1 ELSE 0 END) as timely_clues,
+      SUM(CASE WHEN c.status IN (${SUCCESS_IN}) THEN 1 ELSE 0 END) as success_clues,
+      SUM(CASE WHEN c.status IN (${DEFRAUDED_IN}) THEN 1 ELSE 0 END) as defrauded_clues
     FROM clues c
     ${whereSql}
   `,
