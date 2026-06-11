@@ -38,33 +38,37 @@ function submitDisposal(clueId, officerId, result, remark, method) {
     throw new Error(`当前状态 ${clue.status} 不能跳转到 ${result}`);
   }
 
-  const now = new Date().toISOString().replace("T", " ").substring(0, 19);
+  const submitTx = db.transaction(() => {
+    const now = new Date().toISOString().replace("T", " ").substring(0, 19);
 
-  const deadline = new Date(clue.deadline_at);
-  const disposedAt = new Date(now);
-  const isTimely = disposedAt <= deadline ? 1 : 0;
+    const deadline = new Date(clue.deadline_at);
+    const disposedAt = new Date(now);
+    const isTimely = disposedAt <= deadline ? 1 : 0;
 
-  db.prepare(
-    `UPDATE clues SET 
+    db.prepare(
+      `UPDATE clues SET 
               disposal_result = ?, disposal_remark = ?, disposed_at = ?,
               is_timely = ?, updated_at = ?
               WHERE id = ?`,
-  ).run(result, remark || null, now, isTimely, now, clueId);
+    ).run(result, remark || null, now, isTimely, now, clueId);
 
-  transitionClue(clueId, result, officerId, remark || `处置结果: ${result}`);
+    transitionClue(clueId, result, officerId, remark || `处置结果: ${result}`);
 
-  db.prepare(
-    `INSERT INTO disposal_records (clue_id, officer_id, method, result, remark, contact_time)
+    db.prepare(
+      `INSERT INTO disposal_records (clue_id, officer_id, method, result, remark, contact_time)
               VALUES (?, ?, ?, ?, ?, ?)`,
-  ).run(clueId, officerId, method || "phone", result, remark || null, now);
+    ).run(clueId, officerId, method || "phone", result, remark || null, now);
 
-  return {
-    ...clue,
-    status: result,
-    disposal_result: result,
-    is_timely: isTimely,
-    disposed_at: now,
-  };
+    return {
+      ...clue,
+      status: result,
+      disposal_result: result,
+      is_timely: isTimely,
+      disposed_at: now,
+    };
+  });
+
+  return submitTx();
 }
 
 function getDisposalRecords(clueId) {

@@ -1,49 +1,67 @@
-const { v4: uuidv4 } = require('uuid');
-const { db } = require('../db');
-const { URGENCY_LEVELS, SOURCE_TYPES, transitionClue } = require('../utils/stateMachine');
+const { v4: uuidv4 } = require("uuid");
+const { db } = require("../db");
+const {
+  URGENCY_LEVELS,
+  SOURCE_TYPES,
+  STATUS_LABELS,
+  transitionClue,
+} = require("../utils/stateMachine");
 
 function generateClueNo() {
   const date = new Date();
   const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
   const rand = Math.floor(Math.random() * 90000 + 10000);
   return `YJ${y}${m}${d}${rand}`;
 }
 
 function determineUrgency(sourceType, content) {
-  let level = 'low';
-  const text = (content || '').toLowerCase();
+  let level = "low";
+  const text = (content || "").toLowerCase();
 
-  if (sourceType === 'transfer') {
+  if (sourceType === "transfer") {
     const amountMatch = text.match(/(\d+(?:\.\d+)?)\s*(万|元|块)/);
     if (amountMatch) {
       const num = parseFloat(amountMatch[1]);
       const unit = amountMatch[2];
-      const amountYuan = unit === '万' ? num * 10000 : num;
-      if (amountYuan >= 50000) return 'high';
-      if (amountYuan >= 10000) return 'medium';
+      const amountYuan = unit === "万" ? num * 10000 : num;
+      if (amountYuan >= 50000) return "high";
+      if (amountYuan >= 10000) return "medium";
     }
-    if (text.includes('高频') || text.includes('多次') || text.includes('频繁')) {
-      level = 'medium';
-    }
-  }
-
-  if (sourceType === 'call') {
-    if (text.includes('冒充') || text.includes('公检法') || text.includes('领导')) {
-      return 'high';
-    }
-    if (text.includes('多次') || text.includes('时长')) {
-      level = 'medium';
+    if (
+      text.includes("高频") ||
+      text.includes("多次") ||
+      text.includes("频繁")
+    ) {
+      level = "medium";
     }
   }
 
-  if (sourceType === 'app') {
-    if (text.includes('贷款') || text.includes('刷单') || text.includes('投资') || text.includes('博彩')) {
-      return 'high';
+  if (sourceType === "call") {
+    if (
+      text.includes("冒充") ||
+      text.includes("公检法") ||
+      text.includes("领导")
+    ) {
+      return "high";
     }
-    if (text.includes('陌生') || text.includes('非官方')) {
-      level = 'medium';
+    if (text.includes("多次") || text.includes("时长")) {
+      level = "medium";
+    }
+  }
+
+  if (sourceType === "app") {
+    if (
+      text.includes("贷款") ||
+      text.includes("刷单") ||
+      text.includes("投资") ||
+      text.includes("博彩")
+    ) {
+      return "high";
+    }
+    if (text.includes("陌生") || text.includes("非官方")) {
+      level = "medium";
     }
   }
 
@@ -53,13 +71,14 @@ function determineUrgency(sourceType, content) {
 function createClue(data) {
   const id = uuidv4();
   const clueNo = generateClueNo();
-  const urgencyLevel = data.urgency_level || determineUrgency(data.source_type, data.content);
+  const urgencyLevel =
+    data.urgency_level || determineUrgency(data.source_type, data.content);
   const deadlineMinutes = URGENCY_LEVELS[urgencyLevel].deadlineMinutes;
 
   const now = new Date();
   const deadline = new Date(now.getTime() + deadlineMinutes * 60000);
-  const deadlineStr = deadline.toISOString().replace('T', ' ').substring(0, 19);
-  const nowStr = now.toISOString().replace('T', ' ').substring(0, 19);
+  const deadlineStr = deadline.toISOString().replace("T", " ").substring(0, 19);
+  const nowStr = now.toISOString().replace("T", " ").substring(0, 19);
 
   const stmt = db.prepare(`
     INSERT INTO clues (
@@ -92,15 +111,16 @@ function createClue(data) {
     updated_at: nowStr,
   });
 
-  db.prepare(`INSERT INTO clue_status_logs (clue_id, from_status, to_status, operator, remark)
-              VALUES (?, NULL, 'pending', ?, ?)`)
-    .run(id, 'system', '线索创建');
+  db.prepare(
+    `INSERT INTO clue_status_logs (clue_id, from_status, to_status, operator, remark)
+              VALUES (?, NULL, 'pending', ?, ?)`,
+  ).run(id, "system", "线索创建");
 
   return getClueById(id);
 }
 
 function getClueById(id) {
-  return db.prepare('SELECT * FROM clues WHERE id = ?').get(id);
+  return db.prepare("SELECT * FROM clues WHERE id = ?").get(id);
 }
 
 function getClueList(params = {}) {
@@ -108,25 +128,25 @@ function getClueList(params = {}) {
   const values = {};
 
   if (params.status) {
-    where.push('status = @status');
+    where.push("status = @status");
     values.status = params.status;
   }
   if (params.urgency_level) {
-    where.push('urgency_level = @urgency_level');
+    where.push("urgency_level = @urgency_level");
     values.urgency_level = params.urgency_level;
   }
   if (params.source_type) {
-    where.push('source_type = @source_type');
+    where.push("source_type = @source_type");
     values.source_type = params.source_type;
   }
   if (params.district_id) {
-    where.push('district_id = @district_id');
+    where.push("district_id = @district_id");
     values.district_id = params.district_id;
   }
 
-  const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
-  const orderBy = params.order_by || 'created_at DESC';
-  const limit = params.limit ? 'LIMIT @limit' : '';
+  const whereSql = where.length ? "WHERE " + where.join(" AND ") : "";
+  const orderBy = params.order_by || "created_at DESC";
+  const limit = params.limit ? "LIMIT @limit" : "";
   if (params.limit) values.limit = params.limit;
 
   const sql = `SELECT * FROM clues ${whereSql} ORDER BY ${orderBy} ${limit}`;
@@ -134,23 +154,47 @@ function getClueList(params = {}) {
 }
 
 function assignClue(clueId, officerId, operator) {
-  const officer = db.prepare('SELECT * FROM officers WHERE id = ?').get(officerId);
-  if (!officer) throw new Error('劝阻员不存在');
+  const officer = db
+    .prepare("SELECT * FROM officers WHERE id = ?")
+    .get(officerId);
+  if (!officer) throw new Error("劝阻员不存在");
 
   const clue = getClueById(clueId);
-  if (!clue) throw new Error('线索不存在');
+  if (!clue) throw new Error("线索不存在");
 
-  const now = new Date().toISOString().replace('T', ' ').substring(0, 19);
+  if (clue.status !== "pending") {
+    throw new Error(`当前状态为${STATUS_LABELS[clue.status]}，不可派发`);
+  }
 
-  db.prepare(`UPDATE clues SET assigned_officer_id = ?, assigned_at = ?, district_id = ?, updated_at = ?
-              WHERE id = ?`)
-    .run(officerId, now, officer.district_id, now, clueId);
+  if (officer.district_id !== clue.district_id) {
+    throw new Error("劝阻员不在该线索所属辖区，不可跨辖区派单");
+  }
 
-  return transitionClue(clueId, 'assigned', operator, `派发给劝阻员 ${officer.name}`);
+  const now = new Date().toISOString().replace("T", " ").substring(0, 19);
+
+  const assignTx = db.transaction(() => {
+    db.prepare(
+      `UPDATE clues SET assigned_officer_id = ?, assigned_at = ?, updated_at = ?
+                WHERE id = ?`,
+    ).run(officerId, now, now, clueId);
+
+    return transitionClue(
+      clueId,
+      "assigned",
+      operator,
+      `派发给劝阻员 ${officer.name}`,
+    );
+  });
+
+  return assignTx();
 }
 
 function getClueStatusLogs(clueId) {
-  return db.prepare('SELECT * FROM clue_status_logs WHERE clue_id = ? ORDER BY created_at ASC').all(clueId);
+  return db
+    .prepare(
+      "SELECT * FROM clue_status_logs WHERE clue_id = ? ORDER BY created_at ASC",
+    )
+    .all(clueId);
 }
 
 module.exports = {

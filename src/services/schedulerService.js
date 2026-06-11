@@ -1,5 +1,5 @@
 const { db } = require("../db");
-const { transitionClue } = require("../utils/stateMachine");
+const { transitionClue, URGENCY_LEVELS } = require("../utils/stateMachine");
 
 function checkAndEscalate() {
   const now = new Date().toISOString().replace("T", " ").substring(0, 19);
@@ -11,9 +11,8 @@ function checkAndEscalate() {
     FROM clues c
     LEFT JOIN districts d ON c.district_id = d.id
     LEFT JOIN officers o ON c.assigned_officer_id = o.id
-    WHERE c.status IN ('assigned', 'processing')
+    WHERE c.status IN ('pending', 'assigned', 'processing')
       AND c.deadline_at < ?
-      AND c.escalated = 0
   `,
     )
     .all(now);
@@ -22,17 +21,21 @@ function checkAndEscalate() {
 
   for (const clue of overdueClues) {
     try {
-      db.prepare(
-        `UPDATE clues SET escalated = 1, escalated_at = ?, escalated_to = 'district_leader'
-                  WHERE id = ?`,
-      ).run(now, clue.id);
+      const escalateTx = db.transaction(() => {
+        db.prepare(
+          `UPDATE clues SET escalated = 1, escalated_at = ?, escalated_to = 'district_leader'
+                    WHERE id = ?`,
+        ).run(now, clue.id);
 
-      transitionClue(
-        clue.id,
-        "escalated",
-        "system",
-        `超时未处置，自动升级上报（限时 ${clue.urgency_level === "high" ? "30" : clue.urgency_level === "medium" ? "120" : "360"} 分钟）`,
-      );
+        transitionClue(
+          clue.id,
+          "escalated",
+          "system",
+          `超时未处置，自动升级上报（限时 ${URGENCY_LEVELS[clue.urgency_level].deadlineMinutes} 分钟）`,
+        );
+      });
+
+      escalateTx();
 
       results.push({
         clue_id: clue.id,
@@ -85,17 +88,22 @@ function autoAssignPending() {
     if (officer) {
       try {
         const now = new Date().toISOString().replace("T", " ").substring(0, 19);
-        db.prepare(
-          `UPDATE clues SET assigned_officer_id = ?, assigned_at = ?, updated_at = ?
-                    WHERE id = ?`,
-        ).run(officer.id, now, now, clue.id);
 
-        transitionClue(
-          clue.id,
-          "assigned",
-          "system",
-          `自动派发给 ${officer.name}`,
-        );
+        const assignTx = db.transaction(() => {
+          db.prepare(
+            `UPDATE clues SET assigned_officer_id = ?, assigned_at = ?, updated_at = ?
+                      WHERE id = ?`,
+          ).run(officer.id, now, now, clue.id);
+
+          transitionClue(
+            clue.id,
+            "assigned",
+            "system",
+            `自动派发给 ${officer.name}`,
+          );
+        });
+
+        assignTx();
         assigned.push({
           clue_id: clue.id,
           officer_id: officer.id,
