@@ -1,14 +1,15 @@
 const { db } = require("../db");
 
 const VALID_TRANSITIONS = {
-  pending: ["assigned", "escalated"],
-  assigned: ["processing", "escalated"],
+  pending: ["assigned", "escalated", "merged"],
+  assigned: ["processing", "escalated", "merged"],
   processing: [
     "met_success",
     "phone_success",
     "not_found",
     "defrauded",
     "escalated",
+    "merged",
   ],
   escalated: [
     "processing",
@@ -17,6 +18,7 @@ const VALID_TRANSITIONS = {
     "not_found",
     "defrauded",
   ],
+  merged: [],
   defrauded: ["freezing"],
   freezing: ["frozen"],
   met_success: [],
@@ -30,6 +32,7 @@ const STATUS_LABELS = {
   assigned: "已派发",
   processing: "处置中",
   escalated: "已升级",
+  merged: "已合并",
   met_success: "见面成功",
   phone_success: "电话成功",
   not_found: "查无此人",
@@ -78,13 +81,28 @@ function transitionClue(clueId, toStatus, operator, remark) {
   const updateFields = { status: toStatus, updated_at: now };
   const setClauses = ["status = @status", "updated_at = @updated_at"];
 
-  if (
-    ["met_success", "phone_success", "not_found", "defrauded"].includes(
-      toStatus,
-    )
-  ) {
+  if (toStatus === "processing" && !clue.first_processing_at) {
+    updateFields.first_processing_at = now;
+    setClauses.push("first_processing_at = @first_processing_at");
+  }
+
+  const terminalStatuses = [
+    "met_success",
+    "phone_success",
+    "not_found",
+    "defrauded",
+  ];
+  if (terminalStatuses.includes(toStatus)) {
     updateFields.disposed_at = now;
     setClauses.push("disposed_at = @disposed_at");
+
+    const effectiveTime = clue.first_processing_at
+      ? new Date(clue.first_processing_at)
+      : new Date(now);
+    const deadline = new Date(clue.deadline_at);
+    const isTimely = effectiveTime <= deadline ? 1 : 0;
+    updateFields.is_timely = isTimely;
+    setClauses.push("is_timely = @is_timely");
   }
 
   const sql = `UPDATE clues SET ${setClauses.join(", ")} WHERE id = @id`;
@@ -95,7 +113,7 @@ function transitionClue(clueId, toStatus, operator, remark) {
               VALUES (?, ?, ?, ?, ?)`,
   ).run(clueId, clue.status, toStatus, operator, remark || null);
 
-  return { ...clue, status: toStatus, updated_at: now };
+  return { ...clue, ...updateFields, id: clueId };
 }
 
 module.exports = {

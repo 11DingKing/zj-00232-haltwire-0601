@@ -52,14 +52,28 @@ function initDB() {
       escalated INTEGER DEFAULT 0,
       escalated_at TEXT,
       escalated_to TEXT,
+      escalated_officer_id TEXT,
+      first_processing_at TEXT,
       disposal_result TEXT,
       disposal_remark TEXT,
       disposed_at TEXT,
       is_timely INTEGER DEFAULT 1,
+      merged_into_id TEXT,
       created_at TEXT DEFAULT (datetime('now','localtime')),
       updated_at TEXT DEFAULT (datetime('now','localtime')),
       FOREIGN KEY (district_id) REFERENCES districts(id),
-      FOREIGN KEY (assigned_officer_id) REFERENCES officers(id)
+      FOREIGN KEY (assigned_officer_id) REFERENCES officers(id),
+      FOREIGN KEY (escalated_officer_id) REFERENCES officers(id),
+      FOREIGN KEY (merged_into_id) REFERENCES clues(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS clue_merges (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      primary_clue_id TEXT NOT NULL,
+      merged_clue_id TEXT NOT NULL UNIQUE,
+      merged_at TEXT DEFAULT (datetime('now','localtime')),
+      FOREIGN KEY (primary_clue_id) REFERENCES clues(id),
+      FOREIGN KEY (merged_clue_id) REFERENCES clues(id)
     );
 
     CREATE TABLE IF NOT EXISTS clue_status_logs (
@@ -149,10 +163,15 @@ function initDB() {
     CREATE INDEX IF NOT EXISTS idx_clues_district ON clues(district_id);
     CREATE INDEX IF NOT EXISTS idx_clues_urgency ON clues(urgency_level);
     CREATE INDEX IF NOT EXISTS idx_clues_deadline ON clues(deadline_at);
+    CREATE INDEX IF NOT EXISTS idx_clues_victim_phone ON clues(victim_phone);
+    CREATE INDEX IF NOT EXISTS idx_clues_victim_idcard ON clues(victim_idcard);
+    CREATE INDEX IF NOT EXISTS idx_clues_created_at ON clues(created_at);
+    CREATE INDEX IF NOT EXISTS idx_clues_merged_into ON clues(merged_into_id);
     CREATE INDEX IF NOT EXISTS idx_clue_logs_clue ON clue_status_logs(clue_id);
     CREATE INDEX IF NOT EXISTS idx_freeze_items_order ON freeze_items(freeze_order_id);
     CREATE INDEX IF NOT EXISTS idx_freeze_returns_item ON freeze_returns(freeze_item_id);
     CREATE INDEX IF NOT EXISTS idx_freeze_item_logs_item ON freeze_item_status_logs(freeze_item_id);
+    CREATE INDEX IF NOT EXISTS idx_clue_merges_primary ON clue_merges(primary_clue_id);
   `);
 }
 

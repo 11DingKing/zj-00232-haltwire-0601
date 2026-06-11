@@ -93,4 +93,22 @@ router.get("/:id/logs", (req, res) => {
   }
 });
 
+router.get("/:id/merged", (req, res) => {
+  try {
+    const merged = clueService.getMergedClues(req.params.id);
+    res.json(merged);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post("/check-duplicate", (req, res) => {
+  try {
+    const duplicate = clueService.findDuplicateClue(req.body || {});
+    res.json({ is_duplicate: !!duplicate, clue: duplicate });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 module.exports = router;

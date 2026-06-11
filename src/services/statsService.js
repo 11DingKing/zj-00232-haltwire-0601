@@ -2,7 +2,7 @@ const { db } = require("../db");
 const { STATUS_LABELS } = require("../utils/stateMachine");
 
 function getDistrictStats(districtId, startDate, endDate) {
-  const where = [];
+  const where = ["c.status != 'merged'"];
   const values = {};
 
   if (districtId) {
@@ -18,7 +18,7 @@ function getDistrictStats(districtId, startDate, endDate) {
     values.end_date = endDate;
   }
 
-  const whereSql = where.length ? "WHERE " + where.join(" AND ") : "";
+  const whereSql = "WHERE " + where.join(" AND ");
 
   const total = db
     .prepare(`SELECT COUNT(*) as count FROM clues c ${whereSql}`)
@@ -122,13 +122,13 @@ function getAllDistrictsStats(startDate, endDate) {
 }
 
 function getUrgencyStats(districtId) {
-  const where = [];
+  const where = ["status != 'merged'"];
   const values = {};
   if (districtId) {
     where.push("district_id = @district_id");
     values.district_id = districtId;
   }
-  const whereSql = where.length ? "WHERE " + where.join(" AND ") : "";
+  const whereSql = "WHERE " + where.join(" AND ");
 
   return db
     .prepare(
@@ -146,13 +146,13 @@ function getUrgencyStats(districtId) {
 }
 
 function getSourceStats(districtId) {
-  const where = [];
+  const where = ["status != 'merged'"];
   const values = {};
   if (districtId) {
     where.push("district_id = @district_id");
     values.district_id = districtId;
   }
-  const whereSql = where.length ? "WHERE " + where.join(" AND ") : "";
+  const whereSql = "WHERE " + where.join(" AND ");
 
   return db
     .prepare(
@@ -168,13 +168,13 @@ function getSourceStats(districtId) {
 }
 
 function getStatusOverview(districtId) {
-  const where = [];
+  const where = ["status != 'merged'"];
   const values = {};
   if (districtId) {
     where.push("district_id = @district_id");
     values.district_id = districtId;
   }
-  const whereSql = where.length ? "WHERE " + where.join(" AND ") : "";
+  const whereSql = "WHERE " + where.join(" AND ");
 
   const rows = db
     .prepare(
@@ -199,7 +199,7 @@ function getOfficerFullTracking(officerId, startDate, endDate) {
     .get(officerId);
   if (!officer) return null;
 
-  const where = ["c.assigned_officer_id = ?"];
+  const where = ["c.assigned_officer_id = ?", "c.status != 'merged'"];
   const values = [officerId];
   if (startDate) {
     where.push("c.created_at >= ?");
@@ -328,7 +328,7 @@ function getDistrictFullTracking(districtId, startDate, endDate) {
     .get(districtId);
   if (!district) return null;
 
-  const where = ["c.district_id = ?"];
+  const where = ["c.district_id = ?", "c.status != 'merged'"];
   const values = [districtId];
   if (startDate) {
     where.push("c.created_at >= ?");

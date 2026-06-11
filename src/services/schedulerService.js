@@ -1,6 +1,41 @@
 const { db } = require("../db");
 const { transitionClue, URGENCY_LEVELS } = require("../utils/stateMachine");
 
+function assignEscalatedClue(clueId, officerId, operator) {
+  const clue = db.prepare("SELECT * FROM clues WHERE id = ?").get(clueId);
+  if (!clue) throw new Error("线索不存在");
+  if (clue.escalated !== 1) {
+    throw new Error("该线索未处于升级状态，不可指派升级接收人");
+  }
+
+  const officer = db
+    .prepare("SELECT * FROM officers WHERE id = ?")
+    .get(officerId);
+  if (!officer) throw new Error("接收人不存在");
+
+  const now = new Date().toISOString().replace("T", " ").substring(0, 19);
+
+  const assignTx = db.transaction(() => {
+    db.prepare(
+      `UPDATE clues SET escalated_officer_id = ?, updated_at = ? WHERE id = ?`,
+    ).run(officerId, now, clueId);
+
+    db.prepare(
+      `INSERT INTO clue_status_logs (clue_id, from_status, to_status, operator, remark)
+                VALUES (?, ?, ?, ?, ?)`,
+    ).run(
+      clueId,
+      clue.status,
+      clue.status,
+      operator || "admin",
+      `升级线索指派给 ${officer.name} 处置`,
+    );
+  });
+
+  assignTx();
+  return db.prepare("SELECT * FROM clues WHERE id = ?").get(clueId);
+}
+
 function checkAndEscalate() {
   const now = new Date().toISOString().replace("T", " ").substring(0, 19);
 
@@ -13,6 +48,7 @@ function checkAndEscalate() {
     LEFT JOIN officers o ON c.assigned_officer_id = o.id
     WHERE c.status IN ('pending', 'assigned', 'processing')
       AND c.deadline_at < ?
+      AND c.escalated = 0
   `,
     )
     .all(now);
@@ -23,15 +59,16 @@ function checkAndEscalate() {
     try {
       const escalateTx = db.transaction(() => {
         db.prepare(
-          `UPDATE clues SET escalated = 1, escalated_at = ?, escalated_to = 'district_leader'
+          `UPDATE clues SET escalated = 1, escalated_at = ?, escalated_to = 'district_leader',
+                    escalated_officer_id = NULL, updated_at = ?
                     WHERE id = ?`,
-        ).run(now, clue.id);
+        ).run(now, now, clue.id);
 
         transitionClue(
           clue.id,
           "escalated",
           "system",
-          `超时未处置，自动升级上报（限时 ${URGENCY_LEVELS[clue.urgency_level].deadlineMinutes} 分钟）`,
+          `超时未处置，自动升级上报（限时 ${URGENCY_LEVELS[clue.urgency_level].deadlineMinutes} 分钟），原处置权已收回，请指派接收人`,
         );
       });
 
@@ -59,7 +96,7 @@ function autoAssignPending() {
     .prepare(
       `
     SELECT * FROM clues
-    WHERE status = 'pending' AND district_id IS NOT NULL
+    WHERE status = 'pending' AND district_id IS NOT NULL AND status != 'merged'
     ORDER BY 
       CASE urgency_level 
         WHEN 'high' THEN 1 
@@ -133,4 +170,5 @@ module.exports = {
   checkAndEscalate,
   autoAssignPending,
   getEscalatedList,
+  assignEscalatedClue,
 };
